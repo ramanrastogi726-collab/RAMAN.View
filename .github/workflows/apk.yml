@@ -1,0 +1,102 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/assets app/src/main/java/com/raman/view
+          cp index.html app/src/main/assets/index.html
+          echo 'org.gradle.jvmargs=-Xmx2g' > gradle.properties
+          cat > settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "RamanView"
+          include ':app'
+          X
+          cat > build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          X
+          cat > app/build.gradle <<'X'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.raman.view'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.raman.view'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          X
+          cat > app/src/main/AndroidManifest.xml <<'X'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application android:label="RAMAN View" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          X
+          cat > app/src/main/java/com/raman/view/MainActivity.java <<'X'
+          package com.raman.view;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import java.io.InputStream;
+          import java.util.Scanner;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  WebView web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          if (!r.isForMainFrame()) return false;
+                          try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) { }
+                          return true;
+                      }
+                  });
+                  setContentView(web);
+                  try (InputStream in = getAssets().open("index.html")) {
+                      String html = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+                      web.loadDataWithBaseURL("https://localhost/", html, "text/html", "UTF-8", null);
+                  } catch (Exception e) {
+                      web.loadData("App load nahi hua", "text/plain", "UTF-8");
+                  }
+              }
+          }
+          X
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAMAN-View-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
